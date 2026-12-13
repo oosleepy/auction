@@ -3,113 +3,136 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f4f6f8">
+    <meta name="description" content="A Go learning project for real-time auctions and bidding.">
     <title>Auction System</title>
     <link rel="stylesheet" href="/css/styles.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
 </head>
 <body>
-    <div class="app-container">
-        <!-- Auth Section -->
-        <section id="auth-section" class="card">
-            <h2>Authentication</h2>
-            <div class="tabs">
-                <button id="tab-login" class="active">Login</button>
-                <button id="tab-register">Register</button>
+    <main class="app-container">
+        <section id="auth-section" class="auth-layout" aria-labelledby="intro-title">
+            <div class="auth-intro">
+                <a class="wordmark" href="/" aria-label="Auction system home">Auction system</a>
+                <div class="intro-copy">
+                    <p class="eyebrow">Go learning project</p>
+                    <h1 id="intro-title">Auction system</h1>
+                    <p class="intro-description">A Go project for creating auctions, placing bids, and handling live updates with Redis and PostgreSQL.</p>
+                </div>
             </div>
-            <form id="auth-form">
-                <div class="form-group">
-                    <label for="username">Username</label>
-                    <input type="text" id="username" required>
+
+            <section class="auth-card" aria-labelledby="auth-title">
+                <div class="auth-card-heading">
+                    <p class="eyebrow">Account</p>
+                    <h2 id="auth-title">Sign in</h2>
+                    <p>Sign in to create auctions and place bids.</p>
                 </div>
-                <div class="form-group">
-                    <label for="password">Password</label>
-                    <input type="password" id="password" required>
+                <div class="tabs" role="tablist" aria-label="Account access">
+                    <button id="tab-login" class="active" type="button" role="tab" aria-selected="true">Sign in</button>
+                    <button id="tab-register" type="button" role="tab" aria-selected="false">Create account</button>
                 </div>
-                <button type="submit" id="auth-submit">Login</button>
-                <p id="auth-msg" class="msg"></p>
-            </form>
+                <form id="auth-form">
+                    <div class="form-group">
+                        <label for="username">Username</label>
+                        <input type="text" id="username" name="username" autocomplete="username" maxlength="50" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="password">Password</label>
+                        <input type="password" id="password" name="password" autocomplete="current-password" required>
+                    </div>
+                    <button type="submit" id="auth-submit" class="button button-primary">Sign in</button>
+                    <p id="auth-msg" class="msg" role="status" aria-live="polite"></p>
+                </form>
+                    <p class="privacy-note">Accounts and auction history are stored in PostgreSQL.</p>
+            </section>
         </section>
 
-        <!-- Dashboard Section (Hidden by default) -->
-        <section id="dashboard-section" class="hidden">
-            <header class="dashboard-header">
-                <h2>Welcome, <span id="user-display"></span></h2>
+        <section id="dashboard-section" class="hidden" aria-labelledby="dashboard-title">
+            <header class="site-header">
+                <a class="wordmark" href="/" aria-label="Auction system home">Auction system</a>
                 <div class="header-actions">
-                    <p>Total Bid: <span id="total-bid">0</span></p>
-                    <button id="logout-btn" class="btn-secondary">Logout</button>
+                    <span class="account-greeting">Signed in as <strong id="user-display"></strong></span>
+                    <span class="header-divider" aria-hidden="true"></span>
+                    <div class="account-total"><span class="eyebrow">Total bid amount</span><strong id="total-bid">0</strong></div>
+                    <button id="logout-btn" class="button button-quiet" type="button">Sign out</button>
                 </div>
             </header>
 
+            <div class="dashboard-intro">
+                <div>
+                    <p class="eyebrow">Go learning project</p>
+                    <h1 id="dashboard-title">Auctions</h1>
+                    <p class="intro-description">Create an auction, place a bid on an active auction, or review completed auctions.</p>
+                </div>
+                <div class="market-note"><span class="live-dot" aria-hidden="true"></span><span>Live updates<br><strong>WebSocket</strong></span></div>
+            </div>
+
             <div class="dashboard-grid">
-                <!-- Create Auction -->
-                <div class="card">
-                    <h3>Create Auction</h3>
+                <section class="panel create-panel" aria-labelledby="create-title">
+                    <h2 id="create-title">Create an auction</h2>
+                    <p class="panel-description">Choose a name, starting bid, and duration.</p>
                     <form id="create-auction-form">
                         <div class="form-group">
-                            <label for="auction-name">Auction Name</label>
-                            <input type="text" id="auction-name" required>
+                            <label for="auction-name">Auction name</label>
+                            <input type="text" id="auction-name" name="auction-name" maxlength="50" placeholder="For example, vintage camera" required>
                         </div>
-                        <div class="form-group">
-                            <label for="initial-bid">Starting Bid</label>
-                            <input type="number" id="initial-bid" required>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="initial-bid">Starting bid</label>
+                                <input type="number" id="initial-bid" name="initial-bid" min="1" step="1" placeholder="0" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="expiry-time">Duration (seconds)</label>
+                                <input type="number" id="expiry-time" name="expiry-time" min="1" max="31536000" step="1" placeholder="300" required>
+                            </div>
                         </div>
-                        <div class="form-group">
-                            <label for="expiry-time">Expiry (seconds)</label>
-                            <input type="number" id="expiry-time" required>
-                        </div>
-                        <button type="submit">Create</button>
-                        <p id="create-msg" class="msg"></p>
+                        <button type="submit" class="button button-primary">Create auction</button>
+                        <p id="create-msg" class="msg" role="status" aria-live="polite"></p>
                     </form>
-                </div>
+                    <p class="create-aside">Highest bid wins when the timer expires.</p>
+                </section>
 
-                <!-- Active Auctions -->
-                <div class="card">
-                    <div class="card-header">
-                        <h3>Active Auctions</h3>
-                        <button id="refresh-active" class="btn-icon">↻</button>
+                <section class="panel active-panel" aria-labelledby="active-title">
+                    <div class="panel-heading-row">
+                        <div><h2 id="active-title">Active auctions</h2><p class="panel-description">Join an auction and place a higher bid.</p></div>
+                        <button id="refresh-active" class="button button-refresh" type="button" aria-label="Refresh active auctions" title="Refresh">↻</button>
                     </div>
-                    <ul id="active-list" class="item-list">
-                        <!-- Active auctions injected here -->
-                    </ul>
-                </div>
-                
-                <!-- Auction History -->
-                <div class="card">
-                    <div class="card-header">
-                        <h3>Auction History</h3>
-                        <button id="refresh-history" class="btn-icon">↻</button>
+                    <ul id="active-list" class="item-list" aria-live="polite"></ul>
+                </section>
+
+                <section class="panel history-panel" aria-labelledby="history-title">
+                    <div class="panel-heading-row">
+                        <div><h2 id="history-title">Auction history</h2><p class="panel-description">Completed auctions and winning bids.</p></div>
+                        <button id="refresh-history" class="button button-refresh" type="button" aria-label="Refresh auction history" title="Refresh">↻</button>
                     </div>
-                    <ul id="history-list" class="item-list">
-                        <!-- History injected here -->
-                    </ul>
-                </div>
+                    <ul id="history-list" class="item-list history-list" aria-live="polite"></ul>
+                </section>
             </div>
+            <footer class="site-footer"><span>Auction system</span><span>Learning project · Go · Redis · PostgreSQL</span></footer>
         </section>
 
-        <!-- Live Bidding Modal (Hidden by default) -->
-        <div id="bidding-modal" class="modal hidden">
-            <div class="modal-content">
-                <span class="close-btn">&times;</span>
-                <h3 id="modal-auction-name">Auction Name</h3>
-                <div class="live-status">
-                    <span class="pulse"></span> Live
-                </div>
+        <div id="bidding-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-auction-name">
+            <div class="modal-backdrop" data-close-modal></div>
+            <section class="modal-content">
+                <button class="close-btn" type="button" aria-label="Close bidding window">×</button>
+                <p class="eyebrow">Live auction</p>
+                <h2 id="modal-auction-name">Auction name</h2>
+                <div class="live-status"><span class="live-dot" aria-hidden="true"></span> Live now</div>
                 <div class="bid-display">
-                    <p>Current Highest Bid</p>
-                    <h2 id="modal-current-bid">0</h2>
+                    <p>Current highest bid</p>
+                    <strong id="modal-current-bid">0</strong>
                 </div>
+                <p class="modal-countdown">Time remaining <strong id="modal-countdown">--</strong></p>
                 <form id="place-bid-form">
                     <div class="form-group">
-                        <label for="new-bid">Your Bid</label>
-                        <input type="number" id="new-bid" required>
+                        <label for="new-bid">Your next bid</label>
+                        <input type="number" id="new-bid" min="1" step="1" placeholder="Enter an amount" required>
                     </div>
-                    <button type="submit">Place Bid</button>
-                    <p id="bid-msg" class="msg"></p>
+                    <button type="submit" class="button button-primary">Place your bid <span aria-hidden="true">↗</span></button>
+                    <p id="bid-msg" class="msg" role="status" aria-live="polite"></p>
                 </form>
-            </div>
+            </section>
         </div>
-    </div>
-
+    </main>
     <script src="/js/app.js"></script>
 </body>
 </html>

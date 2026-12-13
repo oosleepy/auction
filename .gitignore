@@ -1,3 +1,14 @@
 .env
-.env.docker
+.env.*
+!.env.example
+!.env.docker.example
+*.env.local
 mefile.txt
+
+/bin/
+/dist/
+/coverage.out
+*.log
+
+.idea/
+.vscode/

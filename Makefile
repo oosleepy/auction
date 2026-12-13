@@ -10,7 +10,15 @@ logs:
 migrate:
 	docker compose --env-file .env.docker run --rm migrate
 
+test:
+	go test ./...
+
+test-race:
+	go test -race ./...
+
+build:
+	go build ./...
+
 reset:
 	docker compose --env-file .env.docker down -v
 	docker compose --env-file .env.docker up --build -d
-	docker compose --env-file .env.docker run --rm migrate

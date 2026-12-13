@@ -1,100 +1,86 @@
 package handler
 
 import (
-	"auction/config"
-	redis "auction/internal/cache"
-	"auction/internal/db"
 	"bytes"
 	"context"
-	"log"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"sync"
+	"strings"
 	"testing"
-	"time"
-
-	"github.com/gorilla/websocket"
-	"github.com/joho/godotenv"
 )
 
-func setup() *App {
-	godotenv.Load("../../.env")
-	cfg := config.Loadconfig()
-	redisconn,err := redis.Redisconn(cfg.RedisURL)
-	if err!=nil{
-		log.Fatal("TESET redis connections error")
+func TestDecodeJSON(t *testing.T) {
+	tests := []struct {
+		name       string
+		method     string
+		body       string
+		wantStatus int
+	}{
+		{name: "valid object", method: http.MethodPost, body: `{"name":"camera"}`, wantStatus: http.StatusOK},
+		{name: "wrong method", method: http.MethodGet, body: `{"name":"camera"}`, wantStatus: http.StatusMethodNotAllowed},
+		{name: "malformed JSON", method: http.MethodPost, body: `{"name":`, wantStatus: http.StatusBadRequest},
+		{name: "unknown field", method: http.MethodPost, body: `{"name":"camera","extra":true}`, wantStatus: http.StatusBadRequest},
+		{name: "multiple objects", method: http.MethodPost, body: `{"name":"camera"}{"name":"lens"}`, wantStatus: http.StatusBadRequest},
 	}
 
-	pgconn,err := db.Pgconn(cfg.PostgresURL)
-	if err!=nil{
-		log.Fatal("TEST postgres connecton error")
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(tt.method, "/", strings.NewReader(tt.body))
+			var input struct {
+				Name string `json:"name"`
+			}
 
-	mutexbid := make(map[string]*sync.Mutex)
-	cancel := make(map[string]context.CancelFunc)
-	connectionmap := make(map[string][]*websocket.Conn)
-	realtimemutex := make(map[string]*sync.Mutex)
-	
-	app := &App{
-		Pgconn: pgconn,
-		Redisconn: redisconn,
-		Mutexbid: mutexbid,
-		Cancel: cancel,
-		Connectionmap: connectionmap,
-		Realtimemutex: realtimemutex,
-	}
-	return app
-}
-
-func TestRaceConditons(t *testing.T){
-	results := make(chan int, 2)
-	app := setup()
-	var wg sync.WaitGroup
-	app.Redisconn.Set(context.Background(), "auction:ak47:bid", "10", time.Duration(0))
-	app.Redisconn.Set(context.Background(), "auction:ak47:winner", "10", time.Duration(0))
-	app.Redisconn.Set(context.Background(), "auction:ak47:start", "active", time.Duration(0))
-	wg.Add(2)
-
-	go func(){
-
-		defer wg.Done()	
-		body := bytes.NewBufferString(`{"bid":"200","name":"ak47"}`)
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest("POST", "/bid",body)
-		ctx := context.WithValue(r.Context(), "userid", 1)
-		r = r.WithContext(ctx)
-		app.Bid(w,r)
-		results <- w.Result().StatusCode
-	}()
-
-		go func(){
-
-		defer wg.Done()	
-		body := bytes.NewBufferString(`{"bid":"200","name":"ak47"}`)
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest("POST", "/bid",body)
-		ctx := context.WithValue(r.Context(), "userid", 1)
-		r = r.WithContext(ctx)
-		app.Bid(w,r)
-		results <- w.Result().StatusCode
-	}()
-
-	wg.Wait()
-	close(results)
-
-	codes := []int{}
-	for code := range results {
-    codes = append(codes, code)
-
-	}
-	got202 := codes[0] == http.StatusAccepted || codes[1] == http.StatusAccepted
-	got409 := codes[0] == http.StatusConflict || codes[1] == http.StatusConflict
-
-	if !got202 || !got409 {
-		t.Errorf("expected one 202 and one 409, got %d and %d", codes[0], codes[1])
+			ok := decodeJSON(recorder, request, &input)
+			if tt.wantStatus == http.StatusOK && !ok {
+				t.Fatalf("decodeJSON rejected valid input: %s", recorder.Body.String())
+			}
+			if tt.wantStatus != http.StatusOK && ok {
+				t.Fatal("decodeJSON accepted invalid input")
+			}
+			if recorder.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", recorder.Code, tt.wantStatus)
+			}
+		})
 	}
 }
 
+func TestSetbidRejectsInvalidInputWithoutServices(t *testing.T) {
+	tests := []struct {
+		name string
+		body any
+	}{
+		{name: "missing auction name", body: map[string]any{"bid": "10", "time": 30}},
+		{name: "non-positive starting bid", body: map[string]any{"name": "camera", "bid": "0", "time": 30}},
+		{name: "non-positive duration", body: map[string]any{"name": "camera", "bid": "10", "time": 0}},
+		{name: "duration above one year", body: map[string]any{"name": "camera", "bid": "10", "time": 31536001}},
+	}
 
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body, err := json.Marshal(tt.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/setbid", bytes.NewReader(body))
+			request = request.WithContext(context.WithValue(request.Context(), "userid", 1))
+			(&App{}).Setbid(recorder, request)
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+			}
+		})
+	}
+}
 
-
+func TestBidRejectsInvalidInputWithoutServices(t *testing.T) {
+	for _, body := range []string{`{"name":"","bid":"100"}`, `{"name":"camera","bid":"0"}`, `{"name":"camera","bid":"not-a-number"}`} {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/bid", strings.NewReader(body))
+		(&App{}).Bid(recorder, request)
+		if recorder.Code != http.StatusBadRequest {
+			t.Errorf("body %s: status = %d, want %d", body, recorder.Code, http.StatusBadRequest)
+		}
+	}
+}

@@ -23,15 +23,20 @@ const DOM = {
     biddingModal: document.getElementById('bidding-modal'),
     modalAuctionName: document.getElementById('modal-auction-name'),
     modalCurrentBid: document.getElementById('modal-current-bid'),
+    modalCountdown: document.getElementById('modal-countdown'),
     placeBidForm: document.getElementById('place-bid-form'),
     newBid: document.getElementById('new-bid'),
     bidMsg: document.getElementById('bid-msg'),
-    closeBtn: document.querySelector('.close-btn')
+    closeBtn: document.querySelector('.close-btn'),
+    authTitle: document.getElementById('auth-title'),
+    password: document.getElementById('password')
 };
 
 let currentMode = 'login'; // 'login' or 'register'
 let currentWs = null;
 let activeModalAuction = null;
+let activeModalEndsAt = null;
+let modalReturnFocus = null;
 
 // Initialize
 function init() {
@@ -49,6 +54,10 @@ function attachListeners() {
     DOM.refreshHistory.addEventListener('click', loadHistory);
     DOM.closeBtn.addEventListener('click', closeModal);
     DOM.placeBidForm.addEventListener('submit', handlePlaceBid);
+    document.querySelector('[data-close-modal]').addEventListener('click', closeModal);
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !DOM.biddingModal.classList.contains('hidden')) closeModal();
+    });
 }
 
 // Authentication
@@ -57,11 +66,21 @@ function switchAuthMode(mode) {
     if (mode === 'login') {
         DOM.tabLogin.classList.add('active');
         DOM.tabRegister.classList.remove('active');
-        DOM.authSubmit.textContent = 'Login';
+        DOM.tabLogin.setAttribute('aria-selected', 'true');
+        DOM.tabRegister.setAttribute('aria-selected', 'false');
+        DOM.authTitle.textContent = 'Sign in';
+        DOM.authSubmit.textContent = 'Sign in';
+        DOM.password.autocomplete = 'current-password';
+        DOM.password.removeAttribute('minlength');
     } else {
         DOM.tabRegister.classList.add('active');
         DOM.tabLogin.classList.remove('active');
-        DOM.authSubmit.textContent = 'Register';
+        DOM.tabRegister.setAttribute('aria-selected', 'true');
+        DOM.tabLogin.setAttribute('aria-selected', 'false');
+        DOM.authTitle.textContent = 'Create account';
+        DOM.authSubmit.textContent = 'Create account';
+        DOM.password.autocomplete = 'new-password';
+        DOM.password.minLength = 8;
     }
     DOM.authMsg.textContent = '';
 }
@@ -95,7 +114,9 @@ function logout() {
     localStorage.removeItem('username');
     if (currentWs) {
         currentWs.close();
+        currentWs = null;
     }
+    activeModalAuction = null;
     showAuth();
 }
 
@@ -122,9 +143,9 @@ async function handleAuth(e) {
                 localStorage.setItem('username', username);
                 checkAuth();
             } else {
-                DOM.authMsg.textContent = 'Registration successful. Please login.';
-                DOM.authMsg.className = 'msg success';
                 switchAuthMode('login');
+                DOM.authMsg.textContent = 'Account created. Sign in to continue.';
+                DOM.authMsg.className = 'msg success';
             }
         } else {
             const err = await res.text();
@@ -199,7 +220,7 @@ async function loadActiveAuctions() {
             
             DOM.activeList.innerHTML = '';
             if (list.length === 0) {
-                DOM.activeList.innerHTML = '<li><p>No active auctions.</p></li>';
+                showEmpty(DOM.activeList, 'No active auctions. Create one to get started.');
                 return;
             }
             
@@ -212,27 +233,52 @@ async function loadActiveAuctions() {
                 });
                 
                 let currentBid = '?';
+                let endsAt = null;
                 if (bidRes.ok) {
                     const bidData = await bidRes.json();
                     currentBid = bidData.bid;
+                    const parsedEndsAt = Number(bidData.ends_at);
+                    if (Number.isFinite(parsedEndsAt) && parsedEndsAt > 0) endsAt = parsedEndsAt;
                 }
                 
                 const li = document.createElement('li');
-                li.innerHTML = `
-                    <div class="item-info">
-                        <h4>${name}</h4>
-                        <p>Current Bid: <strong>${currentBid}</strong></p>
-                    </div>
-                    <div class="item-action">
-                        <button onclick="openModal('${name}', '${currentBid}')">Join</button>
-                    </div>
-                `;
+                const info = document.createElement('div');
+                info.className = 'item-info';
+                const title = document.createElement('h3');
+                title.textContent = name;
+                const bid = document.createElement('p');
+                bid.append('Current bid · ');
+                const amount = document.createElement('strong');
+                amount.textContent = currentBid;
+                bid.append(amount);
+                info.append(title, bid);
+                const countdown = document.createElement('p');
+                countdown.className = 'auction-countdown';
+                countdown.textContent = endsAt ? '…' : '—';
+                if (endsAt) countdown.dataset.endsAt = String(endsAt);
+                const countdownCaption = document.createElement('span');
+                countdownCaption.textContent = 'Time remaining · ';
+                countdown.prepend(countdownCaption);
+                info.append(countdown);
+                const action = document.createElement('div');
+                action.className = 'item-action';
+                const join = document.createElement('button');
+                join.className = 'button';
+                join.type = 'button';
+                join.textContent = 'Join';
+                join.addEventListener('click', () => openModal(name, currentBid, endsAt));
+                action.append(join);
+                li.append(info, action);
                 DOM.activeList.appendChild(li);
             }
+        } else {
+            DOM.activeList.replaceChildren();
+            showEmpty(DOM.activeList, 'Could not load active auctions. Try again.');
         }
     } catch (e) {
         console.error(e);
-        DOM.activeList.innerHTML = '<li><p class="error">Failed to load</p></li>';
+        DOM.activeList.replaceChildren();
+        showEmpty(DOM.activeList, 'Could not load active auctions. Try again.');
     }
 }
 
@@ -243,38 +289,58 @@ async function loadHistory() {
             const data = await res.json();
             DOM.historyList.innerHTML = '';
             if (!data || data.length === 0) {
-                DOM.historyList.innerHTML = '<li><p>No history found.</p></li>';
+                showEmpty(DOM.historyList, 'No completed auctions yet.');
                 return;
             }
             
             data.forEach(item => {
                 const date = new Date(item.created_at).toLocaleString();
                 const li = document.createElement('li');
-                li.innerHTML = `
-                    <div class="item-info">
-                        <h4>${item.bid_name}</h4>
-                        <p>Winner ID: ${item.userid} | Winning Bid: <strong>${item.bid_amt}</strong></p>
-                        <p style="font-size: 0.75rem; color: #999;">${date}</p>
-                    </div>
-                `;
+                const info = document.createElement('div');
+                info.className = 'item-info';
+                const title = document.createElement('h4');
+                title.textContent = item.bid_name;
+                const detail = document.createElement('p');
+                detail.append(`Winner ${item.userid} · `);
+                const amount = document.createElement('strong');
+                amount.textContent = item.bid_amt;
+                detail.append(amount);
+                const timestamp = document.createElement('p');
+                timestamp.textContent = date;
+                info.append(title, detail, timestamp);
+                li.append(info);
                 DOM.historyList.appendChild(li);
             });
+        } else {
+            DOM.historyList.replaceChildren();
+            showEmpty(DOM.historyList, 'Could not load auction history. Try again.');
         }
     } catch (e) {
         console.error(e);
-        DOM.historyList.innerHTML = '<li><p class="error">Failed to load history</p></li>';
+        DOM.historyList.replaceChildren();
+        showEmpty(DOM.historyList, 'Could not load auction history. Try again.');
     }
 }
 
+function showEmpty(list, message) {
+    const item = document.createElement('li');
+    item.className = 'empty-state';
+    item.textContent = message;
+    list.append(item);
+}
+
 // Bidding Modal and WS
-function openModal(name, initialBid) {
+function openModal(name, initialBid, endsAt) {
+    modalReturnFocus = document.activeElement;
     activeModalAuction = name;
+    activeModalEndsAt = endsAt || null;
     DOM.modalAuctionName.textContent = name;
     DOM.modalCurrentBid.textContent = initialBid;
     DOM.bidMsg.textContent = '';
     DOM.newBid.value = '';
     DOM.biddingModal.classList.remove('hidden');
-    
+    updateCountdowns();
+    DOM.newBid.focus();
     connectWS(name);
 }
 
@@ -285,26 +351,72 @@ function closeModal() {
         currentWs = null;
     }
     activeModalAuction = null;
-    loadActiveAuctions();
+    activeModalEndsAt = null;
+    DOM.bidMsg.textContent = '';
+    if (modalReturnFocus && modalReturnFocus.isConnected) modalReturnFocus.focus();
+    modalReturnFocus = null;
+}
+
+function formatCountdown(endsAt) {
+    if (!Number.isFinite(endsAt) || endsAt <= 0) return '—';
+    const secondsLeft = Math.ceil((endsAt - Date.now()) / 1000);
+    if (secondsLeft <= 0) return 'Ended';
+    const days = Math.floor(secondsLeft / 86400);
+    const hours = Math.floor((secondsLeft % 86400) / 3600);
+    const minutes = Math.floor((secondsLeft % 3600) / 60);
+    const seconds = secondsLeft % 60;
+    if (days > 0) return `${days}d ${String(hours).padStart(2, '0')}h`;
+    if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+function updateCountdowns() {
+    document.querySelectorAll('.auction-countdown[data-ends-at]').forEach((label) => {
+        const endsAt = Number(label.dataset.endsAt);
+        const ended = endsAt <= Date.now();
+        label.lastChild.textContent = ` ${formatCountdown(endsAt)}`;
+        if (!ended) return;
+        const row = label.closest('li');
+        const join = row?.querySelector('.item-action button');
+        if (join) {
+            join.disabled = true;
+            join.textContent = 'Ended';
+        }
+        if (row && !row.dataset.refreshScheduled) {
+            row.dataset.refreshScheduled = 'true';
+            setTimeout(loadActiveAuctions, 1200);
+        }
+    });
+
+    if (activeModalEndsAt) {
+        const ended = activeModalEndsAt <= Date.now();
+        DOM.modalCountdown.textContent = formatCountdown(activeModalEndsAt);
+        DOM.placeBidForm.querySelector('button[type="submit"]').disabled = ended;
+    } else {
+        DOM.modalCountdown.textContent = '—';
+        DOM.placeBidForm.querySelector('button[type="submit"]').disabled = false;
+    }
 }
 
 function connectWS(name) {
     if (currentWs) currentWs.close();
     
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws?name=${name}`;
+    const params = new URLSearchParams({ name });
+    const wsUrl = `${protocol}//${window.location.host}/ws?${params.toString()}`;
     
     currentWs = new WebSocket(wsUrl);
     
+    const socket = currentWs;
     currentWs.onmessage = (event) => {
-        const data = JSON.parse(event.data);
+        let data;
+        try { data = JSON.parse(event.data); } catch { return; }
+        if (socket !== currentWs) return;
         if (data.name === activeModalAuction) {
             DOM.modalCurrentBid.textContent = data.bid;
             // Add a little pop effect
-            DOM.modalCurrentBid.style.transform = 'scale(1.2)';
-            setTimeout(() => {
-                DOM.modalCurrentBid.style.transform = 'scale(1)';
-            }, 200);
+            DOM.modalCurrentBid.style.transform = 'scale(1.04)';
+            setTimeout(() => { DOM.modalCurrentBid.style.transform = 'scale(1)'; }, 180);
         }
     };
     
@@ -336,6 +448,9 @@ async function handlePlaceBid(e) {
         } else if (res.status === 409) {
             DOM.bidMsg.textContent = 'Bid too low';
             DOM.bidMsg.className = 'msg error';
+        } else if (res.status === 410) {
+            DOM.bidMsg.textContent = 'This auction has ended';
+            DOM.bidMsg.className = 'msg error';
         } else {
             DOM.bidMsg.textContent = 'Failed to place bid';
             DOM.bidMsg.className = 'msg error';
@@ -348,5 +463,6 @@ async function handlePlaceBid(e) {
 
 // Ensure smooth transitions
 DOM.modalCurrentBid.style.transition = 'transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+setInterval(updateCountdowns, 1000);
 
 init();
