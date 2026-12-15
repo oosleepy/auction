@@ -16,4 +16,4 @@ COPY migrations ./migrations
 COPY frontend ./frontend
 EXPOSE 8080
 USER 10001:10001
-CMD ["./auction"]
+CMD ["/bin/sh", "-c", "goose -dir migrations postgres \"$POSTGRES_URL\" up && exec ./auction"]
