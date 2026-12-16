@@ -2,6 +2,8 @@
 
 This is a Go learning project about auction state, concurrent bids, JWT authentication, WebSockets, Redis, and PostgreSQL. If you're reviewing it, the useful place to start is the API and the rules around an auction's lifetime.
 
+The deployed site is available at [auction.shaarav.dev](https://auction.shaarav.dev).
+
 ## What it does
 
 - Creates timed auctions and accepts bids.
